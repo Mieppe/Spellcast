@@ -9,11 +9,14 @@ from logs import (
 )
 from renderer import Renderer
 
+GRID_WIDTH = 64
+GRID_HEIGHT = 64
+
 
 class Spellcast:
 
     def __init__(self):
-        self.renderer = Renderer()
+        self.renderer = Renderer(GRID_WIDTH, GRID_HEIGHT)
         self.model = None
 
     def run(self):

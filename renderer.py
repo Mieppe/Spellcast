@@ -8,8 +8,6 @@ from logs import (
     configure_logger,
 )
 
-GRID_WIDTH = 16
-GRID_HEIGHT = 32
 PIXEL_SIZE = 10
 
 # x positive right
@@ -20,15 +18,19 @@ PIXEL_SIZE = 10
 class Renderer(tk.Tk):
     def __init__(
         self,
+        grid_width,
+        grid_height,
     ) -> None:
         super().__init__()
 
         self.title("Spellcast")
+        self.grid_width = grid_width
+        self.grid_height = grid_height
 
         self.canvas = tk.Canvas(
             self,
-            width=GRID_WIDTH * PIXEL_SIZE,
-            height=GRID_HEIGHT * PIXEL_SIZE,
+            width=grid_width * PIXEL_SIZE,
+            height=grid_height * PIXEL_SIZE,
             bg="black",
             highlightthickness=0,
         )
@@ -51,9 +53,9 @@ class Renderer(tk.Tk):
         self.after(1000, self.render_loop)
 
     def init_drawing(self):
-        for i in range(GRID_WIDTH):
+        for i in range(self.grid_width):
             self.pixels.append([])
-            for j in range(GRID_HEIGHT):
+            for j in range(self.grid_height):
                 self.pixels[i].append(self.draw_pixel(i, j, "black"))
 
     def draw_pixel(self, x, y, color):
