@@ -8,16 +8,17 @@ from logs import (
     configure_logger,
 )
 from renderer import Renderer
+from model import ModelStableFluids
 
-GRID_WIDTH = 64
-GRID_HEIGHT = 64
+GRID_WIDTH = 40
+GRID_HEIGHT = 40
 
 
 class Spellcast:
 
     def __init__(self):
-        self.renderer = Renderer(GRID_WIDTH, GRID_HEIGHT)
-        self.model = None
+        self.renderer = Renderer(self, GRID_WIDTH, GRID_HEIGHT)
+        self.model = ModelStableFluids(GRID_WIDTH, GRID_HEIGHT)
 
     def run(self):
         self.renderer.test_renderer()
