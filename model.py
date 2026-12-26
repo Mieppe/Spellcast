@@ -8,77 +8,280 @@ from logs import (
 )
 
 DIFFUSION_COEF = 0.01
-SIMU_TIME_STEP = 1
+SIMU_TIME_STEP = 1.0
+SOLVER_ITERATIONS = 20
 
 
-class ModelStableFuilds:
+class ModelStableFluids:
+
     def __init__(self, grid_width, grid_height):
         self.grid_width = grid_width
         self.grid_height = grid_height
-        self.table_velocity_x = [[]]
-        self.table_velocity_y = [[]]
-        self.table_velocity_temp_x = [[]]
-        self.table_velocity_temp_y = [[]]
-        self.table_value = [[]]  # TODO init
-        self.table_value_type = [[]]  # TODO init
 
-        self.init_table()
+        self.dt = SIMU_TIME_STEP
+        self.diffusion_coef = DIFFUSION_COEF
 
-    def init_table(self):
-        # init the table with default values
-        for i in range(self.grid_width + 2):
-            self.table.append([])
-            for j in range(self.grid_height + 2):
-                self.table_velocity_x = 0
-                self.table_velocity_y = 0
-                self.table_velocity_temp_x = 0
-                self.table_velocity_temp_y = 0
+        self.table_velocity_x = self.create_table()
+        self.table_velocity_y = self.create_table()
+
+        self.table_velocity_temp_x = self.create_table()
+        self.table_velocity_temp_y = self.create_table()
+
+        self.table_value = self.create_table()
+        self.table_value_temp = self.create_table()
+
+        self.table_value_type = self.create_table()
+
+        self.table_div = self.create_table()
+        self.table_pressure = self.create_table()
+
+    # --------------------------------------------------
+    # INITIALISATION
+    # --------------------------------------------------
+
+    def create_table(self):
+        return [
+            [0.0 for i in range(self.grid_width + 2)]
+            for j in range(self.grid_height + 2)
+        ]
+
+    # --------------------------------------------------
+    # CONDITIONS AUX LIMITES
+    # --------------------------------------------------
 
     def set_boundary_conditions(self, computed_param, table):
-        pass  # TODO apply limite condition to solve cells at boundary
 
-    def linear_solver(self, computed_param, table, table_temp, coef_a, coef_c):
-        #! im not using nb iteratin here cause I thought we do 1 it at a time, dunno if im right
-        for i in range(1, self.grid_width + 2):
-            for j in range(1, self.grid_height + 2):
-                table[i][j] = (
-                    table_temp[i][j]
-                    + coef_a
-                    * (
-                        table[i - 1][j]
-                        + table[i + 1][j]
-                        + table[i][j - 1]
-                        + table[i][j + 1]
-                    )
-                ) / coef_c
-        self.set_boundary_conditions(computed_param, table)
+        w = self.grid_width
+        h = self.grid_height
 
-    def swap_table(self, table_a, table_b):
-        temp_table = table_a
-        table_a = table_b
-        table_b = temp_table
+        # Left and right
+        for j in range(1, h + 1):
+            if computed_param == 1:
+                table[j][0] = -table[j][1]
+                table[j][w + 1] = -table[j][w]
+            else:
+                table[j][0] = table[j][1]
+                table[j][w + 1] = table[j][w]
+
+        # Up and down
+        for i in range(1, w + 1):
+            if computed_param == 2:
+                table[0][i] = -table[1][i]
+                table[h + 1][i] = -table[h][i]
+            else:
+                table[0][i] = table[1][i]
+                table[h + 1][i] = table[h][i]
+
+        # Corners
+        table[0][0] = 0.5 * (table[0][1] + table[1][0])
+        table[0][w + 1] = 0.5 * (table[0][w] + table[1][w + 1])
+
+        table[h + 1][0] = 0.5 * (table[h][0] + table[h + 1][1])
+
+        table[h + 1][w + 1] = 0.5 * (table[h][w + 1] + table[h + 1][w])
+
+    # --------------------------------------------------
+    # LINEAR SOLVER
+    # --------------------------------------------------
+
+    def linear_solver(
+        self, computed_param, table, table_temp, coef_a_x, coef_a_y
+    ):
+
+        coef_c = 1.0 + 2.0 * coef_a_x + 2.0 * coef_a_y
+
+        for iteration in range(SOLVER_ITERATIONS):
+
+            for j in range(1, self.grid_height + 1):
+                for i in range(1, self.grid_width + 1):
+
+                    table[j][i] = (
+                        table_temp[j][i]
+                        + coef_a_x * (table[j][i - 1] + table[j][i + 1])
+                        + coef_a_y * (table[j - 1][i] + table[j + 1][i])
+                    ) / coef_c
+
+            self.set_boundary_conditions(computed_param, table)
+
+    # --------------------------------------------------
+    # DIFFUSION
+    # --------------------------------------------------
 
     def compute_diffusion_step(self):
-        self.swap_table(self.table_velocity_x, self.table_velocity_temp_x)
-        self.swap_table(self.table_velocity_y, self.table_velocity_temp_y)
-        coef_a = (
-            SIMU_TIME_STEP * DIFFUSION_COEF * self.grid_height * self.grid_width
+
+        # Swap tables
+        self.table_velocity_x, self.table_velocity_temp_x = (
+            self.table_velocity_temp_x,
+            self.table_velocity_x,
         )
-        # TODO create enum instead of using 1 or 2 for computed param
+
+        self.table_velocity_y, self.table_velocity_temp_y = (
+            self.table_velocity_temp_y,
+            self.table_velocity_y,
+        )
+
+        dx = 1.0 / self.grid_width
+        dy = 1.0 / self.grid_height
+
+        coef_a_x = self.dt * self.diffusion_coef / (dx * dx)
+
+        coef_a_y = self.dt * self.diffusion_coef / (dy * dy)
+
+        # Horizontal diffusion
         self.linear_solver(
             1,
             self.table_velocity_x,
             self.table_velocity_temp_x,
-            coef_a,
-            coef_a * 4 + 1,
+            coef_a_x,
+            coef_a_y,
         )
+
+        # Vectical diffusion
         self.linear_solver(
-            1,
+            2,
             self.table_velocity_y,
             self.table_velocity_temp_y,
-            coef_a,
-            coef_a * 4 + 1,
+            coef_a_x,
+            coef_a_y,
         )
 
+    # --------------------------------------------------
+    # ADVECTION
+    # --------------------------------------------------
 
-# TODO move function that do not need class outside of it (exmple swap table)
+    def compute_advection_table(
+        self, computed_param, source, destination, velocity_x, velocity_y
+    ):
+
+        # Convert displacement from physical to cell
+        coef_x = self.dt * self.grid_width
+        coef_y = self.dt * self.grid_height
+
+        for j in range(1, self.grid_height + 1):
+            for i in range(1, self.grid_width + 1):
+
+                # Found source of particule
+                prec_pos_x = i - coef_x * velocity_x[j][i]
+                prec_pos_y = j - coef_y * velocity_y[j][i]
+
+                # Bounding
+                prec_pos_x = max(0.5, min(prec_pos_x, self.grid_width + 0.5))
+
+                prec_pos_y = max(0.5, min(prec_pos_y, self.grid_height + 0.5))
+
+                # Get 4 cells arround given position
+                i0 = int(prec_pos_x)
+                i1 = i0 + 1
+
+                j0 = int(prec_pos_y)
+                j1 = j0 + 1
+
+                # Relative distances used for interpolation
+                sx = prec_pos_x - i0
+                sy = prec_pos_y - j0
+
+                # Bilinear interpolation
+                interpol = (
+                    (1 - sx) * (1 - sy) * source[j0][i0]
+                    + (1 - sx) * sy * source[j1][i0]
+                    + sx * (1 - sy) * source[j0][i1]
+                    + sx * sy * source[j1][i1]
+                )
+
+                destination[j][i] = interpol
+
+        self.set_boundary_conditions(computed_param, destination)
+
+    # --------------------------------------------------
+    # VELOCITY ADVECTION
+    # --------------------------------------------------
+
+    def compute_advection_step(self):
+
+        # Previous velocity
+        self.table_velocity_x, self.table_velocity_temp_x = (
+            self.table_velocity_temp_x,
+            self.table_velocity_x,
+        )
+
+        self.table_velocity_y, self.table_velocity_temp_y = (
+            self.table_velocity_temp_y,
+            self.table_velocity_y,
+        )
+
+        #  Horizontal transposition
+        self.compute_advection_table(
+            1,
+            self.table_velocity_temp_x,
+            self.table_velocity_x,
+            self.table_velocity_temp_x,
+            self.table_velocity_temp_y,
+        )
+
+        # Vertical transposition
+        self.compute_advection_table(
+            2,
+            self.table_velocity_temp_y,
+            self.table_velocity_y,
+            self.table_velocity_temp_x,
+            self.table_velocity_temp_y,
+        )
+
+    # --------------------------------------------------
+    # SCALAR ADVECTION
+    # --------------------------------------------------
+
+    def compute_value_advection_step(self):
+
+        self.table_value, self.table_value_temp = (
+            self.table_value_temp,
+            self.table_value,
+        )
+
+        self.compute_advection_table(
+            0,
+            self.table_value_temp,
+            self.table_value,
+            self.table_velocity_x,
+            self.table_velocity_y,
+        )
+
+    def project_velocity_step(self):
+        for j in range(1, self.grid_height + 1):
+            for i in range(1, self.grid_width + 1):
+                self.table_div[j][i] = -0.5 * (
+                    (
+                        self.table_velocity_x[j, i + 1]
+                        - self.table_velocity_y[j][i - 1]
+                    )
+                    * self.grid_width
+                    + (
+                        self.table_velocity_y[j + 1][i]
+                        - self.table_velocity_y[j - 1][i]
+                    )
+                    * self.grid_height
+                )
+                self.table_pressure[j][i] = 0
+        self.set_boundary_conditions(0, self.table_div)
+        self.set_boundary_conditions(0, self.table_pressure)
+        self.linear_solver(0, self.table_pressure, self.table_div, 1, 4)
+        for j in range(1, self.grid_height + 1):
+            for i in range(1, self.grid_width + 1):
+                self.table_velocity_x[j][i] -= (
+                    0.5
+                    * self.grid_width
+                    * (
+                        self.table_pressure[j][i + 1]
+                        - self.table_pressure[j][i - 1]
+                    )
+                )
+                self.table_velocity_y[j][i] -= (
+                    0.5
+                    * self.grid_width
+                    * (
+                        self.table_pressure[j + 1][i]
+                        - self.table_pressure[j - 1][i]
+                    )
+                )
+        self.set_boundary_conditions(1, self.table_velocity_x)
+        self.set_boundary_conditions(2, self.table_velocity_y)
